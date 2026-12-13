@@ -80,7 +80,7 @@ Formats, exit codes, the SARIF mapping and the JSON schema are in [docs/OUTPUT.m
 Real output on a synthetic "compromised" project (fake tokens):
 
 ```
-whatsexposed 0.1.13  (read-only, offline; secrets are never printed in full)
+whatsexposed 0.1.14  (read-only, offline; secrets are never printed in full)
 Root: /tmp/demo [full tree walk]
 Scanned 6 files
 Exposure: 3 credential(s) (anthropic 1, github 1, unknown 1) | 1 file(s) readable by other users | 2 auto-running entries
@@ -307,7 +307,7 @@ site on loopback inside the container; the code under test is never pointed at a
   project's own `package.json` is checked), and hidden
   Unicode in README/docs/source code (Trojan Source). The heuristics for labelled, URL and Bearer values require a letter
   and a digit and reject identifier-shaped values, so letters-only passwords and passphrases are missed on purpose.
-- Login-persistence checks are conservative on purpose: `eval` and inline `python -c` / `node -e` alone are not flagged in startup files (they are routine there), cron jobs and system-wide (root) launch daemons are not read, and they have not been tested against real machines. Python startup files are read only in the user site, `~/.venv`, and `site-packages` or `.venv` / `venv` folders inside the scanned tree: other interpreters (pyenv, conda, Homebrew, system Python) are covered only if you scan them (`whatsexposed scan <path to its site-packages>`). The Python checks were tried on 89 real `.pth` files from Python installs and virtualenvs on one machine (no findings; some were PyTorch weight files, which are binary and skipped) and on made-up malicious ones, not on real malware.
+- Login-persistence checks are conservative on purpose: `eval` and inline `python -c` / `node -e` alone are not flagged in startup files (they are routine there), cron jobs and system-wide (root) launch daemons are not read, and they have not been tested against real machines. Python startup files are read only in the user site, `~/.venv`, and `site-packages` or `.venv` / `venv` folders inside the scanned tree: other interpreters (pyenv, conda, Homebrew, system Python) are covered only if you scan them (`whatsexposed scan <path to its site-packages>`). A config nested more deeply than Python can parse (about 1,000 levels) is reported as high, because an agent's own parser may still read it. A single 1 MB line of repeated `curl` in a shell startup file takes about 6 seconds to check (the cost is bounded by the 1 MB file limit). The Python checks were tried on 89 real `.pth` files from Python installs and virtualenvs on one machine (no findings; some were PyTorch weight files, which are binary and skipped) and on made-up malicious ones, not on real malware.
 - Codex `config.toml` is parsed as real TOML: `tomllib` on Python 3.11+, and a vendored, unmodified copy of `tomli` (the MIT-licensed parser `tomllib` came from, in `src/whatsexposed/_vendor`) on 3.9 and 3.10. A file that does not parse is reported as a coverage gap, not skipped silently.
 - Hook formats for Gemini CLI, Cursor and Codex (`notify`, hooks) follow each tool's documentation and are tested on fixtures, not on configs from real installs. Hooks shipped by Gemini extensions and Codex managed (`requirements.toml`) hooks are not detected yet.
 - Text taken from a scanned file (hook commands, MCP names, file names) is scrubbed with a deliberately aggressive

@@ -358,6 +358,14 @@ def _analyze(rel: str, text: str, st: os.stat_result, res: ScanResult) -> None:
             continue
         try:
             found, facts = analyzer(text, rel)
+        except RecursionError:
+            # Valid JSON that nests deeper than Python can parse is how a hook can be hidden from this scanner while the
+            # agent's own (Node) parser still reads it, so it is as serious as a config that could not be read at all.
+            res.findings.append(Finding(
+                "cfg.analyzer_error", "high",
+                "This config nests too deeply to analyze, so any hook or server in it was NOT checked; review it by hand", rel,
+                detail="An agent's own parser may read a file this scanner cannot. Treat it as suspicious until inspected."))
+            continue
         except Exception as exc:  # a malformed file must never hide findings in the rest of the scan
             res.findings.append(Finding(
                 "cfg.analyzer_error", "medium",
