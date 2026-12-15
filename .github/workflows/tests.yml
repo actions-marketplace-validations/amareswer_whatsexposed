@@ -2,7 +2,7 @@ name: tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, win-ci]
   pull_request:
 
 # Read-only token, no secrets used anywhere in this workflow.
@@ -19,6 +19,8 @@ jobs:
         python: ["3.9", "3.12", "3.13"]
         include:
           - os: macos-latest   # macOS-specific detectors (LaunchAgents, binary plists) must run on macOS too
+            python: "3.12"
+          - os: windows-latest # PowerShell checks, AppData / Lib\site-packages paths and backslash handling must run on Windows too
             python: "3.12"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
