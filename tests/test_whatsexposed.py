@@ -2125,5 +2125,26 @@ class ByteOrderMarkTests(Base):
                     self.assertNotIn("cfg.unparseable", rules(res), (rel, repr(prefix)))
 
 
+class PerlTestLayoutTests(Base):
+    JWT = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyLWtleSIsImV4cCI6MTg3OTMxODU0MX0.fGnT3rJ2Lw0Qy7XkB9Hc1ZpVd4uSaR6eMoN8iYtWq5A"
+
+    def test_bearer_token_in_a_perl_test_is_demoted_but_the_same_line_elsewhere_is_not(self):
+        line = "Authorization: Bearer %s\n" % self.JWT
+        make_tree(self.root, {"t/plugin/jwt-auth.t": line, "t/lib/x.pl": line, "plugin/jwt-auth.t": line, "src/client.py": line})
+        got = {f.path: f for f in scan(str(self.root)).findings if f.rule == "cred.bearer_token"}
+        self.assertEqual(got["t/plugin/jwt-auth.t"].context, "test")
+        self.assertEqual(got["t/lib/x.pl"].context, "test")
+        self.assertEqual(got["plugin/jwt-auth.t"].context, "test")  # a .t file is a Perl test wherever it is
+        self.assertEqual(got["src/client.py"].context, "")
+        self.assertEqual(got["src/client.py"].severity, "high")
+
+    def test_private_key_in_a_test_path_stays_high(self):
+        key = "-----BEGIN RSA PRIVATE KEY-----\n" + "MIIEowIBAAKCAQEA" + "q7Zk3vN1xP9mT4rL8wD2cF6hJ0bG5sY" * 6 + "\n-----END RSA PRIVATE KEY-----\n"
+        make_tree(self.root, {"t/certs/server.key": key, "tests/server.key": key})
+        res = scan(str(self.root))
+        self.assertEqual({(f.path, f.severity) for f in res.findings if f.rule == "cred.private_key"},
+                         {("t/certs/server.key", "high"), ("tests/server.key", "high")})
+
+
 if __name__ == "__main__":
     unittest.main()

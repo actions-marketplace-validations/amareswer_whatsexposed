@@ -80,7 +80,7 @@ Formats, exit codes, the SARIF mapping and the JSON schema are in [docs/OUTPUT.m
 Real output on a synthetic "compromised" project (fake tokens):
 
 ```
-whatsexposed 0.1.15  (read-only, offline; secrets are never printed in full)
+whatsexposed 0.1.16  (read-only, offline; secrets are never printed in full)
 Root: /tmp/demo [full tree walk]
 Scanned 6 files
 Exposure: 3 credential(s) (anthropic 1, github 1, unknown 1) | 1 file(s) readable by other users | 2 auto-running entries
@@ -161,7 +161,7 @@ RESPONSE CHECKLIST (do in this order)
    - *auto-run configuration*: hooks, status-line and helper commands, run-on-open tasks, MCP servers, environment redirects,
      dev container commands, `.envrc` and git hooks, scored by what the command does (downloads and runs, launches a script, plain);
    - *exposure*: credential files readable by other users, and invisible Unicode in agent instruction files.
-4. **Tidy.** Weak guesses (labelled values, URL passwords, Bearer values) in test and example paths, and known-format tokens
+4. **Tidy.** Weak guesses (labelled values, URL passwords, Bearer values) in test and example paths (`tests/`, `spec/`, `fixtures/`, `__tests__/`, `*.spec.*`, and the Perl layout `t/` and `*.t`), and known-format tokens
    whose value looks made up (placeholder words, repeats, sequences, too little randomness), are demoted and kept out of the headline
    numbers. A random-looking known-format token or a private key in a test path stays actionable, because real keys do end up in
    tests; accept intentional fixtures explicitly with `--allowlist`. The same secret is reported once, and secrets are redacted

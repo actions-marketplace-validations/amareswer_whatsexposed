@@ -258,8 +258,8 @@ _CRED_SEVERITY = [("cred_store", "low"), ("env_file", "medium")]
 
 # Directories and file names that conventionally hold test data (kept deliberately conservative: no "examples").
 _TEST_PATH = re.compile(
-    r"(^|/)(tests?|testing|__tests__|testdata|test_data|fixtures?|__fixtures__|specs?|mocks?|expectations|cassettes|recordings)(/|$)"
-    r"|(_tests?|\.tests?|\.spec)\.[a-z0-9]+$|(^|/)test_[^/]*$",
+    r"(^|/)(tests?|testing|__tests__|testdata|test_data|fixtures?|__fixtures__|specs?|mocks?|expectations|cassettes|recordings|t)(/|$)"
+    r"|(_tests?|\.tests?|\.spec)\.[a-z0-9]+$|\.t$|(^|/)test_[^/]*$",  # `t/` and `*.t` are the Perl test layout (Test::Nginx, prove)
     re.I,
 )
 
