@@ -7,7 +7,7 @@ import hashlib
 import json
 import math
 import re
-from typing import List, Tuple
+from typing import Dict, List, Tuple
 
 from .models import Finding
 

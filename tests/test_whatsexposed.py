@@ -1491,7 +1491,7 @@ class SecondReviewTests(Base):
 
     def test_an_analyser_error_in_one_hook_keeps_the_others(self):
         from unittest import mock
-        from whatsexposed import agentcfg
+        from whatsexposed.analyzers import claude as agentcfg  # the module that defines and calls _claude_hook
         real = agentcfg._claude_hook
 
         def flaky(h, *a, **k):
@@ -1938,7 +1938,9 @@ class ScrubbingRegressionTests(Base):
                 for x in obj.values():
                     collect(x, depth + 1)
 
-        for name in ("credentials", "agentcfg", "catalog", "scanner", "report", "revoke", "models", "baseline", "webcheck"):
+        analyzer_modules = ["analyzers." + n for n in ("patterns", "util", "claude", "vscode", "mcp", "toolhooks", "npm", "persistence",
+                                                       "pystartup", "devenv", "instructions")]
+        for name in ["credentials", "agentcfg", "catalog", "scanner", "report", "revoke", "models", "baseline", "webcheck"] + analyzer_modules:
             for key, value in vars(importlib.import_module("whatsexposed." + name)).items():
                 if not key.startswith("__"):
                     collect(value)

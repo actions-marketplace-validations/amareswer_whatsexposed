@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Tuple
 
 from . import catalog
-from .agentcfg import ANALYZERS
+from .analyzers import ANALYZERS
 from .credentials import fingerprint, scan_text
 from .models import Finding, clean_text, sev_rank
 

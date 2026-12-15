@@ -7,7 +7,7 @@ An accepted finding is still listed, at "info", marked "allowed", and kept out o
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, List
+from typing import Dict, List
 
 from .models import Finding, clean_text
 
