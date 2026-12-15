@@ -98,6 +98,19 @@ def suspicious_reasons(cmd: str) -> List[str]:
     return reasons
 
 
+def hook_reasons(cmd: str) -> List[str]:
+    """suspicious_reasons for an automatic hook command. Inline interpreter code alone (`python3 -c "...json.load(sys.stdin)..."`)
+    is the usual way a hook reads the event JSON, so it is not evidence of malice: it counts only when the code itself decodes
+    and executes, opens a connection or starts a process. It is still a launcher, so it is reviewed."""
+    why = suspicious_reasons(cmd)
+    if why == ["runs inline interpreter code"]:
+        extra = [r for r in _py_startup_reasons(cmd, oneliner=False) if r != "runs inline interpreter code"]
+        if _PY_NET.search(cmd) and "opens a network connection" not in extra:  # a one-liner that connects out is exfiltration-shaped
+            extra.append("opens a network connection")
+        return extra  # starting a process alone (a formatter, a linter) is routine, so it stays a reviewed launcher
+    return why
+
+
 def _strip_trailing_commas_and_comments(text: str) -> str:
     out: List[str] = []
     i, n, in_str = 0, len(text), False
@@ -196,7 +209,7 @@ def _new_facts() -> Facts:
 def _command_finding(cmd: str, label: str, rel: str, text: str, tool: str, plain_rule: str, plain_sev: str = "medium",
                      launcher_sev: str = "high", detail: str = "") -> Finding:
     """Classify one auto-run command: malicious-looking -> critical, launches a script/package runner -> launcher_sev."""
-    why = suspicious_reasons(cmd)
+    why = hook_reasons(cmd)
     if why:
         rule, sev, extra = "hook.suspicious", "critical", "; looks malicious: " + ", ".join(why)
     elif LAUNCHER.search(cmd):
@@ -276,7 +289,7 @@ def _claude_hook(h: Dict[str, Any], event: str, rel: str, text: str, tool: str, 
         if not isinstance(cmd, str) or not cmd.strip():
             return []
         facts["hooks"][_handler_id(event, matcher, h)] = "%s: %s" % (ev, _short(cmd, 80))
-        why = suspicious_reasons(cmd)
+        why = hook_reasons(cmd)
         if why:
             rule, sev = "hook.suspicious", "critical"
             title = "Agent hook runs a command automatically (%s); looks malicious: %s" % (event, ", ".join(why))
@@ -839,9 +852,9 @@ def analyze_shell_rc(text: str, rel: str) -> Tuple[List[Finding], Facts]:
 # survives uninstalling the package that planted it. Legitimate ones are tiny (editable-install finders, namespace packages,
 # virtualenv bootstraps), so only code that decodes-and-executes, opens a connection or starts a process is reported.
 _PY_DECODE = re.compile(r"\b(b64decode|b64encode|decodebytes|a85decode|b85decode|zlib|marshal|lzma|bz2|fromhex|unhexlify|codecs\.decode|rot13)\b")
-_PY_EXEC = re.compile(r"\b(exec|eval|compile)\s*\(|\bpickle\.loads?\b|\bmarshal\.loads?\b")
-_PY_NET = re.compile(r"\b(urlopen|urllib|http\.client|httplib|requests\.|httpx|aiohttp|socket|ftplib|smtplib|telnetlib|paramiko)\b")
-_PY_PROC = re.compile(r"\b(subprocess|os\.system|os\.popen|os\.exec[lv]p?e?|pty\.spawn|Popen|check_output|ctypes)\b")
+_PY_EXEC = re.compile(r"\b(exec|eval|compile)\s*\(|\bnew\s+Function\s*\(|\bpickle\.loads?\b|\bmarshal\.loads?\b")
+_PY_NET = re.compile(r"\b(urlopen|urllib|http\.client|httplib|requests\.|httpx|aiohttp|socket|ftplib|smtplib|telnetlib|paramiko)\b|\bfetch\s*\(|\brequire\(\s*['\"](?:node:)?(?:https?|net|tls|dgram)['\"]")
+_PY_PROC = re.compile(r"\b(subprocess|os\.system|os\.popen|os\.exec[lv]p?e?|pty\.spawn|Popen|check_output|ctypes|child_process|execSync|spawnSync)\b")
 _PY_ROUTINE_PTH = re.compile(r"^import\s+(__editable__|_virtualenv|_distutils_hack|distutils-precedence|pywin32_bootstrap|coverage\b)")
 
 

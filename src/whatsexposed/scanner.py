@@ -314,6 +314,10 @@ def _secret_severity(kinds: List[str]) -> str:
 
 
 def _analyze(rel: str, text: str, st: os.stat_result, res: ScanResult) -> None:
+    if text.startswith("\ufeff"):
+        # A byte-order mark (Windows editors add one) is not part of the content, and a strict JSON/TOML parser rejects it,
+        # which would leave the whole config unanalysed. The agents' own readers accept such files.
+        text = text[1:]
     kinds = catalog.classify(rel)
     sev = _secret_severity(kinds)
     entry: dict = {"kinds": kinds, "hooks": {}, "mcp": {}, "tasks": {}}
