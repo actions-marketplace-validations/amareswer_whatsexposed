@@ -318,6 +318,11 @@ def _analyze(rel: str, text: str, st: os.stat_result, res: ScanResult) -> None:
         # A byte-order mark (Windows editors add one) is not part of the content, and a strict JSON/TOML parser rejects it,
         # which would leave the whole config unanalysed. The agents' own readers accept such files.
         text = text[1:]
+    raw = text  # the baseline hashes the file as it is, so a line-ending change alone is still seen as a change
+    if "\r\n" in text:
+        # Windows line endings. Several matchers anchor on the end of a line (`$`), which does not match before `\r\n`, so a
+        # CRLF `.env` file silently lost its secrets. Line numbers are unchanged.
+        text = text.replace("\r\n", "\n")
     kinds = catalog.classify(rel)
     sev = _secret_severity(kinds)
     entry: dict = {"kinds": kinds, "hooks": {}, "mcp": {}, "tasks": {}}
@@ -403,7 +408,7 @@ def _analyze(rel: str, text: str, st: os.stat_result, res: ScanResult) -> None:
                         evidence=oct(stat.S_IMODE(st.st_mode)), tool="env"))
 
     if kinds or cred_findings:
-        entry["sha256"] = hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()
+        entry["sha256"] = hashlib.sha256(raw.encode("utf-8", "replace")).hexdigest()
         res.files[_file_key(rel)] = entry
 
 

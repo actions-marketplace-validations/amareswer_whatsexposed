@@ -102,7 +102,7 @@ def detected(files, prefixes, minsev):
         for rel, text in files.items():
             p = os.path.join(d, rel)
             os.makedirs(os.path.dirname(p), exist_ok=True)
-            with open(p, "w") as fh:
+            with open(p, "w", encoding="utf-8") as fh:
                 fh.write(text)
         res = scan(d)
     finally:

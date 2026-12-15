@@ -6,6 +6,7 @@ import http.client
 import http.server
 import io
 import json
+import os
 import re
 import socket
 import ssl
@@ -255,6 +256,7 @@ class FlowTests(SiteCase):
         self.assertEqual(ctx.exception.kind, "timeout")
         self.assertLess(time.monotonic() - start, 3)
 
+    @unittest.skipIf(os.name == "nt", "a socket shut down from the watchdog thread does not wake a blocked read on Windows; real connections also carry a per-operation timeout, which this test's mocked connection does not")
     def test_silent_peer_cannot_hold_a_tls_handshake_past_the_deadline(self):
         a, b = socket.socketpair()  # b never answers the TLS ClientHello
         self.addCleanup(a.close)
