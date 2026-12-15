@@ -2,7 +2,7 @@ name: tests
 
 on:
   push:
-    branches: [main, win-ci]
+    branches: [main]
   pull_request:
 
 # Read-only token, no secrets used anywhere in this workflow.
