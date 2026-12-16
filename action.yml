@@ -1,7 +1,5 @@
 name: whatsexposed
-description: >-
-  Offline, read-only scan for credentials at rest and auto-running agent, npm and login configuration.
-  Runs from this action's own source (no install, no network), writes SARIF, and can upload it to GitHub code scanning.
+description: Offline, read-only scan for credentials at rest and auto-running agent, npm and CI configs. Writes SARIF.
 author: amareswer
 branding:
   icon: shield
