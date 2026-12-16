@@ -7,7 +7,7 @@ from __future__ import annotations
 from typing import List, Tuple
 
 from ..models import Finding
-from .patterns import _PY_NET, _PY_PROC, _py_startup_reasons
+from .patterns import _PY_NET, _PY_PROC, _py_startup_reasons, exfil_reasons
 from .util import Facts, _line_of, _new_facts, _sha, _short
 
 
@@ -29,4 +29,10 @@ def analyze_setup_py(text: str, rel: str) -> Tuple[List[Finding], Facts]:
         found.append(Finding(
             "hook.launcher", "medium", "setup.py downloads and starts a process when the package is installed", rel, tool="python",
             detail="Common for builds that fetch a binary, and also how install-time malware works: check where it downloads from."))
+    for sev, why_x in exfil_reasons(code)[:1]:
+        if not any(f.severity in ("critical", "high") for f in found):
+            facts["hooks"][_sha("setup.py|" + code)] = "python install script: " + _short(rel, 40)
+            found.append(Finding(
+                "hook.suspicious" if sev == "high" else "hook.launcher", sev, "setup.py (runs when the package is installed) " + why_x, rel,
+                tool="python", detail="`pip install` of a source distribution runs setup.py with your user rights. Read it before installing."))
     return found, facts

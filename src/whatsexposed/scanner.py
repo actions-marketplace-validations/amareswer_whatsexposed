@@ -19,6 +19,9 @@ from typing import Dict, Iterator, List, Optional, Tuple
 
 from . import catalog
 from .analyzers import ANALYZERS
+from .analyzers.npm import _NPM_INSTALL_SCRIPTS
+from .analyzers.patterns import _PY_DECODE, _PY_EXEC, _py_startup_reasons, exfil_reasons
+from .analyzers.util import _line_of, load_json
 from .credentials import fingerprint, scan_text
 from .models import Finding, clean_text, sev_rank
 
@@ -412,11 +415,73 @@ def _analyze(rel: str, text: str, st: os.stat_result, res: ScanResult) -> None:
         res.files[_file_key(rel)] = entry
 
 
+_PTH_IMPORT = re.compile(r"import[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*(?:;|$)")
+
+
+def _check_pth_sibling_modules(pth: Path, rel: str, text: str, root_real: str, res: ScanResult) -> None:
+    """`import cook` in cook.pth runs cook.py at every Python start. Read the sibling module and apply the startup-code rules."""
+    for i, raw in enumerate(text.splitlines(), 1):
+        m = _PTH_IMPORT.match(raw.strip()) if re.match(r"import[ \t]", raw) else None
+        if not m or m.group(1) in ("os", "sys", "site"):
+            continue
+        sib = pth.parent / (m.group(1) + ".py")
+        if sib.is_symlink() or not sib.is_file() or not _inside(root_real, sib):
+            continue
+        got = _read(sib, rel, res)
+        if got is None:
+            continue
+        code = "\n".join(l for l in got[0].splitlines() if not l.lstrip().startswith("#"))
+        why = _py_startup_reasons(code, oneliner=False)
+        if why:
+            res.findings.append(Finding(
+                "hook.suspicious", "critical",
+                "A .pth file imports %s.py at every Python start, and that module looks malicious: %s" % (m.group(1), ", ".join(why)),
+                rel, line=i, evidence=raw.strip()[:200], tool="python",
+                detail="`site` runs the import line in every Python process. The module sits next to the .pth file and was read, not run."))
+
+
+_NODE_FILE = re.compile(r"(?:^|[\s;&|(])node\s+(?:--?\S+\s+)*['\"]?(\.?/?[\w@./-]+\.(?:c|m)?js)\b")
+
+
+def _check_npm_hook_scripts(pkg: Path, rel: str, text: str, root_real: str, res: ScanResult) -> None:
+    """An install hook that runs `node setup.js` hides its behaviour in that file. Read the local script (never run it)."""
+    data = load_json(text.lstrip("\ufeff"))
+    scripts = data.get("scripts") if isinstance(data, dict) else None
+    if not isinstance(scripts, dict):
+        return
+    seen = set()
+    for key in _NPM_INSTALL_SCRIPTS:
+        cmd = scripts.get(key)
+        if not isinstance(cmd, str):
+            continue
+        for m in _NODE_FILE.finditer(cmd):
+            target = pkg.parent / m.group(1)
+            real = os.path.realpath(str(target))
+            if real in seen or target.is_symlink() or not os.path.isfile(real) or not _inside(root_real, Path(real)):
+                continue
+            seen.add(real)
+            got = _read(Path(real), rel, res)
+            if got is None:
+                continue
+            code = got[0]
+            reasons = list(exfil_reasons(code))
+            if _PY_EXEC.search(code) and _PY_DECODE.search(code) and re.search(r"child_process|execSync|spawn", code):
+                reasons.append(("high", "decodes a payload and runs it"))
+            for sev, why in reasons[:1]:
+                res.findings.append(Finding(
+                    "hook.suspicious" if sev == "high" else "hook.launcher", sev,
+                    "npm %s runs %s on install, and that script %s" % (key, m.group(1), why), rel,
+                    line=_line_of(text, '"%s"' % key), evidence=cmd[:200], tool="npm",
+                    detail="The script was read, not run. npm runs install hooks for everyone who installs the package."))
+
+
 def scan(root: str, home_mode: bool = False) -> ScanResult:
     root_path = Path(root).resolve()
     root_real = os.path.realpath(str(root_path))
     res = ScanResult(root=str(root_path), home_mode=home_mode)
     it = _iter_home(root_path, res) if home_mode else _iter_tree(root_path, res)
+    pth_files = []  # type: list
+    pkg_files = []  # type: list
     for path, rel in it:
         if len(res.findings) > MAX_FINDINGS:  # checked on every path, including skipped files and walk errors
             res.findings.append(Finding(
@@ -449,5 +514,13 @@ def scan(root: str, home_mode: bool = False) -> ScanResult:
         text, st = got
         res.scanned += 1
         _analyze(rel, text, st, res)
+        if rel.lower().endswith(".pth"):
+            pth_files.append((path, rel, text))
+        elif rel.endswith("package.json"):
+            pkg_files.append((path, rel, text))
+    for path, rel, text in pth_files:
+        _check_pth_sibling_modules(path, rel, text, root_real, res)
+    for path, rel, text in pkg_files:
+        _check_npm_hook_scripts(path, rel, text, root_real, res)
     res.findings.sort(key=lambda f: (-sev_rank(f.severity), f.path, f.line))
     return res

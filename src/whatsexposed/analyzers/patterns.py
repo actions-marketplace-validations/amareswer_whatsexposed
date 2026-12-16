@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import List
+from typing import List, Tuple
 
 
 class _DownloadThenRun:
@@ -127,16 +127,39 @@ _TEMP_LOCATION = re.compile(r"(^|[\s=\"'])(/private)?/(tmp|var/tmp)/|/Users/Shar
 # `site`, and `sitecustomize` / `usercustomize` are imported if found. That makes them a persistence and theft route that
 # survives uninstalling the package that planted it. Legitimate ones are tiny (editable-install finders, namespace packages,
 # virtualenv bootstraps), so only code that decodes-and-executes, opens a connection or starts a process is reported.
-_PY_DECODE = re.compile(r"\b(b64decode|b64encode|decodebytes|a85decode|b85decode|zlib|marshal|lzma|bz2|fromhex|unhexlify|codecs\.decode|rot13)\b")
+_PY_DECODE = re.compile(r"\b(b64decode|b64encode|decodebytes|a85decode|b85decode|marshal|fromhex|unhexlify|codecs\.decode|rot13)\b|(?<![\w.])(zlib|lzma|bz2)\b")
 
 
-_PY_EXEC = re.compile(r"\b(exec|eval|compile)\s*\(|\bnew\s+Function\s*\(|\bpickle\.loads?\b|\bmarshal\.loads?\b")
+_PY_EXEC = re.compile(r"(?<!\bre\.)\b(exec|eval|compile)\s*\(|\bnew\s+Function\s*\(|\bpickle\.loads?\b|\bmarshal\.loads?\b")
 
 
 _PY_NET = re.compile(r"\b(urlopen|urllib|http\.client|httplib|requests\.|httpx|aiohttp|socket|ftplib|smtplib|telnetlib|paramiko)\b|\bfetch\s*\(|\brequire\(\s*['\"](?:node:)?(?:https?|net|tls|dgram)['\"]")
 
 
 _PY_PROC = re.compile(r"\b(subprocess|os\.system|os\.popen|os\.exec[lv]p?e?|pty\.spawn|Popen|check_output|ctypes|child_process|execSync|spawnSync)\b")
+
+
+# Install-time code that gathers information about the machine or the user AND can send it out. Reading one variable
+# (os.environ.get("X")) is routine; dumping the whole environment, touching credential folders or wallet/browser stores is not.
+_NET_OUT = re.compile(_PY_NET.pattern + r"|\b(https?|net|tls|dgram|dns)\.(get|request|connect|createConnection|resolve\w*|lookup)\b"
+                      r"|\baxios\b|XMLHttpRequest|\bnode-fetch\b|\bgot\s*\(|\bcurl\s|\bwget\s|\bInvoke-WebRequest\b", re.I)
+_COLLECT_SECRETS = re.compile(
+    r"(?<!\w)\.(ssh|aws|npmrc|pypirc|netrc|kube|git-credentials)\b|id_rsa|id_ed25519|\.docker/config|\bkeychain\b|\bwallet\.dat\b|Login Data|"
+    r"\bdict\(\s*os\.environ|json\.dumps\(\s*(dict\(\s*)?os\.environ|JSON\.stringify\(\s*process\.env|"
+    r"Object\.(keys|entries|values)\(\s*process\.env|\bos\.environ\s*[,)]", re.I)
+_COLLECT_HOST = re.compile(r"\b(gethostname|getfqdn|getlogin|getuser)\s*\(|platform\.node\(|\bos\.hostname\(|\buserInfo\s*\(|\bnetworkInterfaces\s*\(|\bwhoami\b")
+
+
+def exfil_reasons(code: str) -> List[Tuple[str, str]]:
+    """(severity, reason) when code can send data out and also gathers it. Credentials or the whole environment: high.
+    Only host or user identity (telemetry-shaped, often benign): medium."""
+    if not _NET_OUT.search(code):
+        return []
+    if _COLLECT_SECRETS.search(code):
+        return [("high", "collects credentials or the whole environment and can send it over the network")]
+    if _COLLECT_HOST.search(code):
+        return [("medium", "collects host or user identity and can send it over the network")]
+    return []
 
 
 def _py_startup_reasons(code: str, oneliner: bool) -> List[str]:
