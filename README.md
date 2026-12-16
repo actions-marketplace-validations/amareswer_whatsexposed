@@ -57,18 +57,37 @@ Prefer to install from source? `pipx install git+https://github.com/amareswer/wh
 
 ## Use it in CI (GitHub Action and SARIF)
 
+Copy this into `.github/workflows/whatsexposed.yml`. It scans on every push and pull request, fails the job at `high` or above,
+and shows the findings in the Security tab:
+
 ```yaml
+name: whatsexposed
+on: [push, pull_request]
 permissions:
   contents: read
-  security-events: write   # only needed to upload SARIF to code scanning
-steps:
-  - uses: actions/checkout@<sha>
-    with:
-      persist-credentials: false
-  - uses: amareswer/whatsexposed@<sha-or-tag>   # pin to a commit
-    with:
-      fail-on: high
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write   # only needed to upload SARIF to code scanning
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: amareswer/whatsexposed@f898830eb297e824f562f1cabb6efacc98d406a0 # v0.1.19
+        with:
+          fail-on: high
+          # fail-on-credentials: true   # also fail on a guessed secret (medium), e.g. KEY=value in a .env
+          # upload-sarif: false   # if code scanning is not available for this repository (private, no Advanced Security)
 ```
+
+**What fails the job:** with `fail-on: high` (the default), known token formats, private keys and malicious-looking hooks fail it. A secret found only by a guessed pattern (a labelled assignment such as `AWS_SECRET_ACCESS_KEY=...` in a `.env`) is reported at `medium` and does not fail it. Set `fail-on-credentials: true` (or `fail-on: medium`) to fail on those too; values in test and fixture folders and allowlisted ones are not counted.
+
+The commit is the 0.1.19 release; pin to a commit like this one (a tag can be moved) and update it when you choose to. Start with
+`fail-on: critical` if a first run on a large repository is noisy, then tighten it. Findings you have reviewed (test fixtures, for
+example) can be accepted with `allowlist:`; see [docs/OUTPUT.md](docs/OUTPUT.md). Expect private keys in test folders to be
+reported at `high` by design: a real key pasted into a test is still a leak.
 
 The action runs the source shipped at the ref you pin: nothing is installed or downloaded when it runs. It writes
 `whatsexposed.sarif`, uploads it to code scanning (set `upload-sarif: false` if code scanning is not available for your repository),
