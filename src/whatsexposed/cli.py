@@ -48,6 +48,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="with --sarif: write file locations relative to this repository root (GitHub resolves them from the root)")
     s.add_argument("--require-complete", action="store_true",
                    help="also exit 1 when relevant files could not be inspected (an incomplete scan is not a clean scan)")
+    s.add_argument("--include-deps", action="store_true",
+                   help="also read the package.json of each installed npm package in node_modules (and the local script its "
+                        "install hook runs), which the walk otherwise skips; use it after `npm ci --ignore-scripts` to check "
+                        "dependencies before their scripts run, or after an install to see what ran")
     s.add_argument("--fail-on-credentials", action="store_true",
                    help="also exit 1 when any credential is counted in the Exposure line, even low severity in a known "
                         "credential store such as ~/.npmrc (fixtures and allowlisted values are not counted)")
@@ -101,7 +105,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     root = _target(args)
     if root is None:
         return 2
-    res = scan(root, home_mode=args.home)
+    res = scan(root, home_mode=args.home, include_deps=getattr(args, "include_deps", False))
 
     if args.cmd == "baseline":
         try:

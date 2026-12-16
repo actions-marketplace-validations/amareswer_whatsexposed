@@ -28,6 +28,7 @@ from .models import Finding, clean_text, sev_rank
 MAX_BYTES = 1_000_000
 MAX_FILES = 200_000
 MAX_DEPTH = 256  # directory nesting; deeper trees are reported, never silently skipped
+MAX_DEP_MANIFESTS = 20_000  # installed npm packages read with include_deps; more than this is reported, never silently skipped
 MAX_FINDINGS = 20_000  # bounds memory on hostile trees; hitting it is itself a high finding
 SKIP_DIRS = {
     ".git", "node_modules", ".venv", "venv", "__pycache__", ".tox", ".mypy_cache",
@@ -96,7 +97,49 @@ def _python_startup_files(full: str, name: str) -> List[str]:
     return out
 
 
-def _iter_tree(root: Path, res: ScanResult) -> Iterator[Tuple[Path, str]]:
+def _npm_dep_manifests(full: str, name: str) -> Tuple[List[str], bool]:
+    """With include_deps: `package.json` of each INSTALLED npm package directly inside a node_modules folder (scoped packages
+    and pnpm's `.pnpm/<pkg>/node_modules` layout included). Only the manifest is read here (the install script it names is read
+    by _check_npm_hook_scripts); the packages' source is never walked. Names are relative to `full`'s parent. The bool is
+    True when the cap was hit."""
+    out: List[str] = []
+
+    def packages(nm_dir: str, prefix: str) -> bool:
+        try:
+            entries = sorted(e.name for e in os.scandir(nm_dir) if e.is_dir(follow_symlinks=False))
+        except OSError:
+            return False
+        for e in entries:
+            if e.startswith("."):
+                continue
+            subs = [(e + "/" + x) for x in _scoped(os.path.join(nm_dir, e))] if e.startswith("@") else [e]
+            for pkg in subs:
+                if len(out) >= MAX_DEP_MANIFESTS:
+                    return True
+                if os.path.isfile(os.path.join(nm_dir, pkg, "package.json")) and not os.path.islink(os.path.join(nm_dir, pkg, "package.json")):
+                    out.append(posixpath.join(prefix, pkg, "package.json"))
+        return False
+
+    def _scoped(d: str) -> List[str]:
+        try:
+            return sorted(x.name for x in os.scandir(d) if x.is_dir(follow_symlinks=False))
+        except OSError:
+            return []
+
+    capped = packages(full, name)
+    pnpm = os.path.join(full, ".pnpm")
+    try:
+        stores = sorted(e.name for e in os.scandir(pnpm) if e.is_dir(follow_symlinks=False))
+    except OSError:
+        stores = []
+    for st in stores:
+        if capped:
+            break
+        capped = packages(os.path.join(pnpm, st, "node_modules"), posixpath.join(name, ".pnpm", st, "node_modules"))
+    return out, capped
+
+
+def _iter_tree(root: Path, res: ScanResult, include_deps: bool = False) -> Iterator[Tuple[Path, str]]:
     def onerror(err: OSError) -> None:
         res.skipped["unreadable_dir"] += 1
         name = getattr(err, "filename", None)
@@ -130,6 +173,14 @@ def _iter_tree(root: Path, res: ScanResult) -> Iterator[Tuple[Path, str]]:
             if d in SKIP_DIRS:
                 if not os.path.islink(full):
                     extra.extend(_python_startup_files(full, d))
+                    if include_deps and d == "node_modules":
+                        found, capped = _npm_dep_manifests(full, d)
+                        extra.extend(found)
+                        if capped:
+                            res.findings.append(Finding(
+                                "scan.truncated", "high",
+                                "More than %d installed npm packages: the rest were NOT checked" % MAX_DEP_MANIFESTS,
+                                os.path.relpath(full, str(root)).replace(os.sep, "/")))
                 continue
             if os.path.islink(full):
                 res.skipped["symlink"] += 1
@@ -475,11 +526,11 @@ def _check_npm_hook_scripts(pkg: Path, rel: str, text: str, root_real: str, res:
                     detail="The script was read, not run. npm runs install hooks for everyone who installs the package."))
 
 
-def scan(root: str, home_mode: bool = False) -> ScanResult:
+def scan(root: str, home_mode: bool = False, include_deps: bool = False) -> ScanResult:
     root_path = Path(root).resolve()
     root_real = os.path.realpath(str(root_path))
     res = ScanResult(root=str(root_path), home_mode=home_mode)
-    it = _iter_home(root_path, res) if home_mode else _iter_tree(root_path, res)
+    it = _iter_home(root_path, res) if home_mode else _iter_tree(root_path, res, include_deps)
     pth_files = []  # type: list
     pkg_files = []  # type: list
     for path, rel in it:

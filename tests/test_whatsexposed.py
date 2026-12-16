@@ -1957,7 +1957,8 @@ class ScrubbingRegressionTests(Base):
                 if not key.startswith("__"):
                     collect(value)
         units = ["a", "<", '"\\', "curl ", "curl -o ", "-----BEGIN PRIVATE KEY-----\n", "A: ", "password=", "token:", ":", " ",
-                 "--token ", "Bearer ", "\\n"]
+                 "--token ", "Bearer ", "\\n",
+                 "import ", "import a;", "node ", "node --a ", "node ./", "dict( os.environ", "os.environ ", "https.", ".ssh", "a/b/", "../"]
         n, slowest = 16_000, []
         for rx in seen.values():
             for u in units:
