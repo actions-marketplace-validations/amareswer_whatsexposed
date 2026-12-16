@@ -200,12 +200,21 @@ whatsexposed. Treat it as a map of who covers what, not a benchmark. The underly
 | trufflehog (no verification) | 1 | secrets only |
 | detect-secrets | 0 | |
 | ecc-agentshield 1.6.0 | 4 | hooks, MCP, hidden Unicode, **baseline + gate**; scans Claude config folders, so it saw no `.env` or source tokens, no run-on-open task, no file-permission check; its remediation plan starts with auto-fix |
-| whatsexposed | 7 | no secret verification, no git-history scan, no Actions workflow analysis |
+| whatsexposed | 7 | no secret verification, no git-history scan, only two Actions workflow rules (a `toJSON(secrets)` dump and malicious-looking steps), no workflow permission or pinning review |
 
 **Use it alongside** gitleaks or trufflehog (history and verification) and ecc-agentshield (hook rules, score, CI gate).
 What whatsexposed adds: credentials at rest across tool stores and source in one inventory, permission exposure,
 run-on-open tasks, and an ordered response checklist. It is a single file-tree walk with no dependencies,
 so it also suits locked-down machines and CI images.
+
+**What it is not.** It is a read-only, offline file scanner for developer machines and repositories. It is not a live monitor:
+it does not watch processes, network connections or new files as they appear, and it does not hook the operating system. For
+that layer on macOS, see the free open-source tools from [Objective-See](https://objective-see.org/tools.html)
+(KnockKnock lists what is persistently installed, BlockBlock alerts on new persistence, LuLu is a firewall); on Linux,
+tools such as osquery, Falco or OpenSnitch. They look at the operating system; whatsexposed looks at the developer-specific
+surfaces they do not describe (credential files, agent hooks and MCP configs, npm lifecycle scripts, `.pth` files, CI
+workflows). The two kinds of tool complement each other. The Objective-See tools are described here from their public tools page; they
+were not run or compared.
 
 ## Safety guarantees
 
