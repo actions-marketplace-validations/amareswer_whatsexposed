@@ -130,6 +130,10 @@ def classify(rel: str) -> List[str]:
         kinds.append("python_pth")
     if name in PY_STARTUP_NAMES:
         kinds.append("python_startup")
+    if parent == "workflows" and grand == ".github" and name.endswith((".yml", ".yaml")):
+        kinds.append("workflow")
+    if name == "setup.py":
+        kinds.append("python_setup")
     if name == "package.json":
         kinds.append("package_json")
     if parent == ".codex" and name == "hooks.json":

@@ -36,6 +36,11 @@ def _startup_findings(cmd: str, what: str, rel: str, text: str, tool: str, facts
     return []
 
 
+# An unindented line that shuts the machine down: sabotage when it sits in a file that runs at every terminal (the s1ngularity /
+# Nx attack appended `sudo shutdown -h 0` to ~/.bashrc and ~/.zshrc). Indented lines inside functions are not matched.
+_POWER_OFF = re.compile(r"^(?:sudo\s+)?(?:/(?:usr/)?sbin/)?(?:shutdown|poweroff|halt|reboot)\b", re.I)
+
+
 def analyze_shell_rc(text: str, rel: str) -> Tuple[List[Finding], Facts]:
     """Shell startup files run on every terminal: only malicious-looking lines are reported (like .envrc)."""
     facts, found = _new_facts(), []  # type: Facts, List[Finding]
@@ -44,6 +49,8 @@ def analyze_shell_rc(text: str, rel: str) -> Tuple[List[Finding], Facts]:
         if not st or st.startswith("#"):
             continue
         why = _startup_reasons(st)
+        if _POWER_OFF.match(line):
+            why = why + ["powers the machine off every time a terminal opens"]
         if why:
             facts["hooks"][_sha("shell-rc|" + st)] = "shell startup: " + _short(st, 80)
             found.append(Finding("hook.suspicious", "critical",

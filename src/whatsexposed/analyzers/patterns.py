@@ -93,6 +93,20 @@ def suspicious_reasons(cmd: str) -> List[str]:
     return reasons
 
 
+# An AI agent CLI started with its safety prompts turned off: how an install script can make the developer's own agent search the
+# machine for secrets (the s1ngularity / Nx attack). Never a reason to run one from an install script.
+_AGENT_CLI = re.compile(r"(^|[\s;&|(/])(claude|gemini|codex|q|cursor-agent|copilot|opencode)\s", re.I)
+_AGENT_BYPASS = re.compile(r"--(dangerously-skip-permissions|yolo|trust-all-tools|dangerously-bypass-approvals-and-sandbox)\b")
+
+
+def install_reasons(cmd: str) -> List[str]:
+    """suspicious_reasons for a command that runs on install, where an AI agent with its permission checks off is also malicious."""
+    why = suspicious_reasons(cmd)
+    if _AGENT_BYPASS.search(cmd) and _AGENT_CLI.search(cmd):
+        why = why + ["runs an AI agent CLI with its permission checks off"]
+    return why
+
+
 def hook_reasons(cmd: str) -> List[str]:
     """suspicious_reasons for an automatic hook command. Inline interpreter code alone (`python3 -c "...json.load(sys.stdin)..."`)
     is the usual way a hook reads the event JSON, so it is not evidence of malice: it counts only when the code itself decodes

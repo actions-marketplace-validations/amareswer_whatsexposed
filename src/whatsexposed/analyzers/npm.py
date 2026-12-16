@@ -6,7 +6,7 @@ import re
 from typing import List, Tuple
 
 from ..models import Finding
-from .patterns import suspicious_reasons
+from .patterns import install_reasons
 from .util import Facts, _line_of, _new_facts, _sha, _short, load_json
 
 
@@ -62,7 +62,7 @@ def analyze_package_json(text: str, rel: str) -> Tuple[List[Finding], Facts]:
         installers = key in _NPM_INSTALL_SCRIPTS
         trigger = _NPM_INSTALL_SCRIPTS.get(key) or _NPM_MAINTAINER_SCRIPTS[key]
         facts["hooks"][_sha("npm|%s|%s" % (key, cmd))] = "npm %s: %s" % (key, _short(cmd, 80))
-        why = suspicious_reasons(cmd)
+        why = install_reasons(cmd)
         runner = _PKG_RUNNER.search(cmd)
         if why == ["runs inline interpreter code"]:  # `node -e "console.log(...)"` banners are common in install scripts
             rule, sev, extra = "hook.launcher", "medium", "; runs inline interpreter code"

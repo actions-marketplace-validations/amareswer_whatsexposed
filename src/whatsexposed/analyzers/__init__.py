@@ -7,6 +7,8 @@ malformed file can never stop the rest of the scan.
 from __future__ import annotations
 
 from .claude import analyze_claude_settings
+from .pyinstall import analyze_setup_py
+from .workflow import analyze_workflow
 from .vscode import analyze_vscode_tasks, analyze_vscode_settings
 from .mcp import analyze_mcp_json
 from .toolhooks import analyze_codex_toml, analyze_gemini_settings, analyze_codex_hooks_json, analyze_cursor_hooks
@@ -28,6 +30,8 @@ ANALYZERS = {
     "shell_rc": analyze_shell_rc,
     "python_pth": analyze_python_pth,
     "python_startup": analyze_python_startup,
+    "python_setup": analyze_setup_py,
+    "workflow": analyze_workflow,
     "launch_agent": analyze_launch_agent,
     "autostart": analyze_autostart,
     "systemd_user": analyze_systemd_user,
