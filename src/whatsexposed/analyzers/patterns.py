@@ -133,7 +133,12 @@ _PY_DECODE = re.compile(r"\b(b64decode|b64encode|decodebytes|a85decode|b85decode
 _PY_EXEC = re.compile(r"(?<!\bre\.)\b(exec|eval|compile)\s*\(|\bnew\s+Function\s*\(|\bpickle\.loads?\b|\bmarshal\.loads?\b")
 
 
-_PY_NET = re.compile(r"\b(urlopen|urllib|http\.client|httplib|requests\.|httpx|aiohttp|socket|ftplib|smtplib|telnetlib|paramiko)\b|\bfetch\s*\(|\brequire\(\s*['\"](?:node:)?(?:https?|net|tls|dgram)['\"]")
+# `socket` counts only as a module (`import socket`, `import os, socket`, `socket.x`, `__import__("socket")`), not as a bare word: build scripts
+# name it as a C library to link (`libraries=["socket"]`). `urllib.parse` / `urllib.error` only handle URL text, they do not connect.
+_PY_NET = re.compile(
+    r"\b(urlopen|urllib(?!\.(?:parse|error)\b)|http\.client|httplib|requests\.|httpx|aiohttp|ftplib|smtplib|telnetlib|paramiko)\b"
+    r"|(?:\bimport\s+(?:[\w.]+(?:\s+as\s+\w+)?\s*,\s*)*|\bfrom\s+|__import__\(\s*['\"]|import_module\(\s*['\"])socket\b|\bsocket\."
+    r"|\bfetch\s*\(|\brequire\(\s*['\"](?:node:)?(?:https?|net|tls|dgram)['\"]")
 
 
 _PY_PROC = re.compile(r"\b(subprocess|os\.system|os\.popen|os\.exec[lv]p?e?|pty\.spawn|Popen|check_output|ctypes|child_process|execSync|spawnSync)\b")
