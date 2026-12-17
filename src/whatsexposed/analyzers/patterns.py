@@ -167,6 +167,22 @@ def exfil_reasons(code: str) -> List[Tuple[str, str]]:
     return []
 
 
+# JavaScript install scripts that decode a payload and run it IN-PROCESS (no child process needed): atob / base64 or hex Buffer / char codes
+# feeding eval, new Function or vm. A plain use of base64 (to print or compare) is not enough, and child_process alone is not either.
+_JS_DECODE = re.compile(r"\batob\s*\(|Buffer\.from\([^)]{0,200}['\"](?:base64|hex)['\"]|\.toString\(\s*['\"](?:base64|hex)['\"]|\bfromCharCode\b|"
+                        r"\bunescape\s*\(|\bzlib\.(?:inflate|gunzip|unzip)\w*")
+_JS_EVAL = re.compile(r"(?<![.\w])eval\s*\(|\bnew\s+Function\s*\(|(?<![.\w])Function\s*\(\s*['\"`]|\bvm\.(?:runIn\w+|Script)\b|\bnew\s+vm\.Script\b")
+
+
+def js_payload_reasons(code: str) -> List[str]:
+    """Why a JavaScript install script looks like a decoded-payload loader (empty when it does not)."""
+    if _JS_DECODE.search(code) and _JS_EVAL.search(code):
+        return ["decodes a payload and runs it"]
+    if _PY_EXEC.search(code) and _PY_DECODE.search(code) and re.search(r"child_process|execSync|spawn", code):
+        return ["decodes a payload and runs it"]
+    return []
+
+
 def _py_startup_reasons(code: str, oneliner: bool) -> List[str]:
     """Why Python startup code looks malicious. A one-liner in a .pth never needs a network or a process; a whole
     sitecustomize.py may use either alone (proxy and certificate setup is common), so it needs a combination."""

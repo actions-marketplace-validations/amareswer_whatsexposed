@@ -1958,7 +1958,7 @@ class ScrubbingRegressionTests(Base):
                     collect(value)
         units = ["a", "<", '"\\', "curl ", "curl -o ", "-----BEGIN PRIVATE KEY-----\n", "A: ", "password=", "token:", ":", " ",
                  "--token ", "Bearer ", "\\n",
-                 "import ", "import a, ", "a as ", "__import__('", "urllib", "import a;", "node ", "node --a ", "node ./", "dict( os.environ", "os.environ ", "https.", ".ssh", "a/b/", "../"]
+                 "import ", "import a, ", "a as ", "__import__('", "urllib", "Buffer.from(", "atob(", "eval ", "new Function ", "Function(", "vm.", ".toString(", "import a;", "node ", "node --a ", "node ./", "dict( os.environ", "os.environ ", "https.", ".ssh", "a/b/", "../"]
         n, slowest = 16_000, []
         for rx in seen.values():
             for u in units:

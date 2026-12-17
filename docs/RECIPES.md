@@ -12,7 +12,9 @@ whatsexposed scan . --include-deps --fail-on high     # exit 1 if a dependency's
 npm rebuild                                           # only now run the scripts (or keep --ignore-scripts)
 ```
 
-`--include-deps` reads each installed package's `package.json` and the local script its install hook runs (`node setup.js`). It does
+`--include-deps` reads the `package.json` of installed packages (nested `node_modules` and pnpm layouts included, up to 20,000 per scan) and the local
+script their install hook runs. It follows `node setup.js`, `node setup` (no extension), `node 'a b.js'`, `cd scripts && node install.js`,
+`node -r ./pre.js app.js` and `npm run other`; it does not follow `sh x.sh`, `python x.py`, command substitution or anything a hook downloads. It does
 not walk the packages' source, so it is fast (about 2 seconds for 1,400 packages) and is not a malware scanner: a payload in a file
 no install hook reaches is not seen. In the GitHub Action set `include-deps: "true"` after an `npm ci --ignore-scripts` step.
 Tested on 1,438 popular packages installed with `--ignore-scripts`: 24 medium "runs a command on install" notes, nothing high or

@@ -19,16 +19,13 @@ from typing import Dict, Iterator, List, Optional, Tuple
 
 from . import catalog
 from .analyzers import ANALYZERS
-from .analyzers.npm import _NPM_INSTALL_SCRIPTS
-from .analyzers.patterns import _PY_DECODE, _PY_EXEC, _py_startup_reasons, exfil_reasons
-from .analyzers.util import _line_of, load_json
+from .crossfile import MAX_DEP_MANIFESTS, CrossFile, npm_dep_manifests
 from .credentials import fingerprint, scan_text
 from .models import Finding, clean_text, sev_rank
 
 MAX_BYTES = 1_000_000
 MAX_FILES = 200_000
 MAX_DEPTH = 256  # directory nesting; deeper trees are reported, never silently skipped
-MAX_DEP_MANIFESTS = 20_000  # installed npm packages read with include_deps; more than this is reported, never silently skipped
 MAX_FINDINGS = 20_000  # bounds memory on hostile trees; hitting it is itself a high finding
 SKIP_DIRS = {
     ".git", "node_modules", ".venv", "venv", "__pycache__", ".tox", ".mypy_cache",
@@ -44,6 +41,7 @@ class ScanResult:
     files: Dict[str, dict] = field(default_factory=dict)  # rel -> {"kinds","sha256","hooks","mcp","tasks"}
     credentials: Dict[str, dict] = field(default_factory=dict)  # fingerprint -> {"path","rule","provider"}
     scanned: int = 0
+    dep_manifests: int = 0  # installed npm packages listed so far (one budget for the whole scan)
     skipped: Dict[str, int] = field(
         default_factory=lambda: {"symlink": 0, "outside_root": 0, "special": 0, "too_large": 0,
                                  "binary": 0, "unreadable": 0, "unreadable_dir": 0}
@@ -97,48 +95,6 @@ def _python_startup_files(full: str, name: str) -> List[str]:
     return out
 
 
-def _npm_dep_manifests(full: str, name: str) -> Tuple[List[str], bool]:
-    """With include_deps: `package.json` of each INSTALLED npm package directly inside a node_modules folder (scoped packages
-    and pnpm's `.pnpm/<pkg>/node_modules` layout included). Only the manifest is read here (the install script it names is read
-    by _check_npm_hook_scripts); the packages' source is never walked. Names are relative to `full`'s parent. The bool is
-    True when the cap was hit."""
-    out: List[str] = []
-
-    def packages(nm_dir: str, prefix: str) -> bool:
-        try:
-            entries = sorted(e.name for e in os.scandir(nm_dir) if e.is_dir(follow_symlinks=False))
-        except OSError:
-            return False
-        for e in entries:
-            if e.startswith("."):
-                continue
-            subs = [(e + "/" + x) for x in _scoped(os.path.join(nm_dir, e))] if e.startswith("@") else [e]
-            for pkg in subs:
-                if len(out) >= MAX_DEP_MANIFESTS:
-                    return True
-                if os.path.isfile(os.path.join(nm_dir, pkg, "package.json")) and not os.path.islink(os.path.join(nm_dir, pkg, "package.json")):
-                    out.append(posixpath.join(prefix, pkg, "package.json"))
-        return False
-
-    def _scoped(d: str) -> List[str]:
-        try:
-            return sorted(x.name for x in os.scandir(d) if x.is_dir(follow_symlinks=False))
-        except OSError:
-            return []
-
-    capped = packages(full, name)
-    pnpm = os.path.join(full, ".pnpm")
-    try:
-        stores = sorted(e.name for e in os.scandir(pnpm) if e.is_dir(follow_symlinks=False))
-    except OSError:
-        stores = []
-    for st in stores:
-        if capped:
-            break
-        capped = packages(os.path.join(pnpm, st, "node_modules"), posixpath.join(name, ".pnpm", st, "node_modules"))
-    return out, capped
-
-
 def _iter_tree(root: Path, res: ScanResult, include_deps: bool = False) -> Iterator[Tuple[Path, str]]:
     def onerror(err: OSError) -> None:
         res.skipped["unreadable_dir"] += 1
@@ -174,12 +130,12 @@ def _iter_tree(root: Path, res: ScanResult, include_deps: bool = False) -> Itera
                 if not os.path.islink(full):
                     extra.extend(_python_startup_files(full, d))
                     if include_deps and d == "node_modules":
-                        found, capped = _npm_dep_manifests(full, d)
+                        found, capped = npm_dep_manifests(full, d, res)
                         extra.extend(found)
                         if capped:
                             res.findings.append(Finding(
                                 "scan.truncated", "high",
-                                "More than %d installed npm packages: the rest were NOT checked" % MAX_DEP_MANIFESTS,
+                                "Installed npm packages beyond a size limit (%d packages, or a very large folder) were NOT checked" % MAX_DEP_MANIFESTS,
                                 os.path.relpath(full, str(root)).replace(os.sep, "/")))
                 continue
             if os.path.islink(full):
@@ -466,66 +422,6 @@ def _analyze(rel: str, text: str, st: os.stat_result, res: ScanResult) -> None:
         res.files[_file_key(rel)] = entry
 
 
-_PTH_IMPORT = re.compile(r"import[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*(?:;|$)")
-
-
-def _check_pth_sibling_modules(pth: Path, rel: str, text: str, root_real: str, res: ScanResult) -> None:
-    """`import cook` in cook.pth runs cook.py at every Python start. Read the sibling module and apply the startup-code rules."""
-    for i, raw in enumerate(text.splitlines(), 1):
-        m = _PTH_IMPORT.match(raw.strip()) if re.match(r"import[ \t]", raw) else None
-        if not m or m.group(1) in ("os", "sys", "site"):
-            continue
-        sib = pth.parent / (m.group(1) + ".py")
-        if sib.is_symlink() or not sib.is_file() or not _inside(root_real, sib):
-            continue
-        got = _read(sib, rel, res)
-        if got is None:
-            continue
-        code = "\n".join(l for l in got[0].splitlines() if not l.lstrip().startswith("#"))
-        why = _py_startup_reasons(code, oneliner=False)
-        if why:
-            res.findings.append(Finding(
-                "hook.suspicious", "critical",
-                "A .pth file imports %s.py at every Python start, and that module looks malicious: %s" % (m.group(1), ", ".join(why)),
-                rel, line=i, evidence=raw.strip()[:200], tool="python",
-                detail="`site` runs the import line in every Python process. The module sits next to the .pth file and was read, not run."))
-
-
-_NODE_FILE = re.compile(r"(?:^|[\s;&|(])node\s+(?:--?\S+\s+)*['\"]?(\.?/?[\w@./-]+\.(?:c|m)?js)\b")
-
-
-def _check_npm_hook_scripts(pkg: Path, rel: str, text: str, root_real: str, res: ScanResult) -> None:
-    """An install hook that runs `node setup.js` hides its behaviour in that file. Read the local script (never run it)."""
-    data = load_json(text.lstrip("\ufeff"))
-    scripts = data.get("scripts") if isinstance(data, dict) else None
-    if not isinstance(scripts, dict):
-        return
-    seen = set()
-    for key in _NPM_INSTALL_SCRIPTS:
-        cmd = scripts.get(key)
-        if not isinstance(cmd, str):
-            continue
-        for m in _NODE_FILE.finditer(cmd):
-            target = pkg.parent / m.group(1)
-            real = os.path.realpath(str(target))
-            if real in seen or target.is_symlink() or not os.path.isfile(real) or not _inside(root_real, Path(real)):
-                continue
-            seen.add(real)
-            got = _read(Path(real), rel, res)
-            if got is None:
-                continue
-            code = got[0]
-            reasons = list(exfil_reasons(code))
-            if _PY_EXEC.search(code) and _PY_DECODE.search(code) and re.search(r"child_process|execSync|spawn", code):
-                reasons.append(("high", "decodes a payload and runs it"))
-            for sev, why in reasons[:1]:
-                res.findings.append(Finding(
-                    "hook.suspicious" if sev == "high" else "hook.launcher", sev,
-                    "npm %s runs %s on install, and that script %s" % (key, m.group(1), why), rel,
-                    line=_line_of(text, '"%s"' % key), evidence=cmd[:200], tool="npm",
-                    detail="The script was read, not run. npm runs install hooks for everyone who installs the package."))
-
-
 def scan(root: str, home_mode: bool = False, include_deps: bool = False) -> ScanResult:
     root_path = Path(root).resolve()
     root_real = os.path.realpath(str(root_path))
@@ -569,9 +465,10 @@ def scan(root: str, home_mode: bool = False, include_deps: bool = False) -> Scan
             pth_files.append((path, rel, text))
         elif rel.endswith("package.json"):
             pkg_files.append((path, rel, text))
+    xf = CrossFile(root_real, res, _read, _inside)
     for path, rel, text in pth_files:
-        _check_pth_sibling_modules(path, rel, text, root_real, res)
+        xf.pth(path, rel, text, MAX_FINDINGS)
     for path, rel, text in pkg_files:
-        _check_npm_hook_scripts(path, rel, text, root_real, res)
+        xf.npm(path, rel, text, MAX_FINDINGS)
     res.findings.sort(key=lambda f: (-sev_rank(f.severity), f.path, f.line))
     return res
